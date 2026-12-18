@@ -775,8 +775,11 @@ def renderizar_barra_lateral():
         f"Envie até {MAX_DOCUMENTOS} arquivos (.pdf, .docx ou .txt)",
         type=["pdf", "docx", "txt"],
         accept_multiple_files=True,
+        help="Exemplos: atas de reunião, relatórios de atendimento, playbooks de CS, manuais de onboarding ou transcrições de calls.",
     ) or []
+    st.sidebar.caption("Ex.: atas, relatórios, playbooks ou manuais de uso.")
     if len(documentos) > MAX_DOCUMENTOS:
+        
         st.sidebar.warning(
             f"⚠️ Você enviou {len(documentos)} arquivos. O limite é {MAX_DOCUMENTOS}: "
             f"apenas os {MAX_DOCUMENTOS} primeiros serão analisados."
