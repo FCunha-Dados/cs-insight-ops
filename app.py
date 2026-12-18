@@ -952,8 +952,7 @@ def renderizar_aba_ia(ctx):
     st.subheader("🤖 Diagnóstico Estratégico com IA (Gemini)")
     st.write("A IA recebe o **resumo numérico agregado** dos KPIs e/ou o **texto dos documentos** anexados "
              "(conforme o modo escolhido) e devolve um diagnóstico executivo + 3 ações práticas.")
-    st.info("🔒 **Privacidade:** nenhum dado individual de cliente (ID, nome, MRR por linha) é enviado. "
-            "Já o texto dos documentos é enviado como está — não anexe arquivos com dados pessoais.")
+    st.info("🔒 **Privacidade (LGPD):** nenhum dado individual da planilha é enviado à IA, e documentos passam por anonimização automática de CPF, CNPJ, e-mail e telefone.")
 
     # Confere o que falta antes de liberar o botão
     pendencias = []
