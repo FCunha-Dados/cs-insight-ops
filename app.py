@@ -745,11 +745,6 @@ def renderizar_barra_lateral():
     st.sidebar.caption("🔒 A chave fica só na memória da sessão e não é gravada em disco pelo app.")
     st.sidebar.divider()
 
-    # --- Modo de análise ---
-    modo = st.sidebar.radio("Modo de Análise", MODOS)
-    usa_planilha = modo in (MODO_PLANILHA, MODO_COMPLETO)
-    usa_documentos = modo in (MODO_DOCUMENTOS, MODO_COMPLETO)
-    st.sidebar.divider()
     # --- Prazo de Onboarding editável ---
     PRAZO_ONBOARDING_DIAS = st.sidebar.number_input(
         "Prazo máximo de Onboarding (dias)",
@@ -761,35 +756,42 @@ def renderizar_barra_lateral():
     )
     st.sidebar.divider()
 
-    # --- Upload da planilha (apenas 1 arquivo) ---
+    # --- Upload da planilha (sempre livre) ---
     st.sidebar.subheader("📊 Planilha")
     arquivo_planilha = st.sidebar.file_uploader(
         "Envie a base de clientes (.csv ou .xlsx)",
         type=["csv", "xlsx"],
         accept_multiple_files=False,
-        disabled=not usa_planilha,  # desativa o campo quando o modo não usa planilha
     )
-    if st.sidebar.button("Carregar Base de Exemplo", disabled=not usa_planilha):
-        # Guardamos na session_state para o dado sobreviver aos próximos "reruns"
+    if st.sidebar.button("Carregar Base de Exemplo"):
         st.session_state["df_exemplo"] = gerar_base_exemplo()
     if arquivo_planilha is not None and "df_exemplo" in st.session_state:
         st.sidebar.caption("ℹ️ O arquivo enviado tem prioridade sobre a base de exemplo.")
     st.sidebar.divider()
 
-    # --- Upload de documentos (até 3) ---
+    # --- Upload de documentos (sempre livre, até 3) ---
     st.sidebar.subheader("📄 Documentos")
     documentos = st.sidebar.file_uploader(
         f"Envie até {MAX_DOCUMENTOS} arquivos (.pdf, .docx ou .txt)",
         type=["pdf", "docx", "txt"],
         accept_multiple_files=True,
-        disabled=not usa_documentos,
     ) or []
     if len(documentos) > MAX_DOCUMENTOS:
         st.sidebar.warning(
             f"⚠️ Você enviou {len(documentos)} arquivos. O limite é {MAX_DOCUMENTOS}: "
             f"apenas os {MAX_DOCUMENTOS} primeiros serão analisados."
         )
-        documentos = documentos[:MAX_DOCUMENTOS]  # fatiamento: pega só os 3 primeiros
+        documentos = documentos[:MAX_DOCUMENTOS]
+
+    # --- Detecção automática do modo conforme os arquivos enviados ---
+    usa_planilha = (arquivo_planilha is not None) or ("df_exemplo" in st.session_state)
+    usa_documentos = len(documentos) > 0
+    if usa_planilha and usa_documentos:
+        modo = MODO_COMPLETO
+    elif usa_documentos:
+        modo = MODO_DOCUMENTOS
+    else:
+        modo = MODO_PLANILHA
 
     return {
         "api_key": api_key.strip(),
@@ -800,14 +802,16 @@ def renderizar_barra_lateral():
         "arquivos_documentos": documentos,
     }
 
-
 # ======================================================================
 # 11. INTERFACE — ABAS DE RESULTADO
 # ======================================================================
 def renderizar_aba_onboarding(ctx):
     """Aba 1: KPIs de onboarding, tabela de atrasos e download."""
     if ctx["base"] is None:
-        st.info("Carregue e mapeie uma planilha (modos que usam planilha) para ver os KPIs de Onboarding.")
+        if ctx.get("modo") == "Apenas Documentos":
+            st.info("📄 Modo Documentos ativo: os gráficos exigem uma planilha. Clique na aba **Diagnóstico Estratégico IA** ao lado para analisar seus arquivos.")
+        else:
+            st.info("Carregue e mapeie uma planilha na barra lateral para ver os KPIs de Onboarding.")
         return
     k = ctx["kpis"]
 
@@ -871,7 +875,10 @@ def renderizar_aba_onboarding(ctx):
 def renderizar_aba_retencao(ctx):
     """Aba 2: KPIs de churn, comparativo de impacto e download."""
     if ctx["base"] is None:
-        st.info("Carregue e mapeie uma planilha (modos que usam planilha) para ver os KPIs de Retenção.")
+        if ctx.get("modo") == "Apenas Documentos":
+            st.info("📄 Modo Documentos ativo: os gráficos exigem uma planilha. Clique na aba **Diagnóstico Estratégico IA** ao lado para analisar seus arquivos.")
+        else:
+            st.info("Carregue e mapeie uma planilha na barra lateral para ver os KPIs de Retenção.")
         return
     k, comp = ctx["kpis"], ctx["comparativo"]
 
