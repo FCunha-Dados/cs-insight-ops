@@ -281,15 +281,16 @@ def extrair_texto_documento(nome, conteudo):
     return {"texto": texto[:MAX_CARACTERES_POR_DOCUMENTO], "truncado": truncado, "erro": None}
 
 
-def processar_documentos(arquivos):
-    """Aplica a extração em cada arquivo enviado e devolve uma lista de dicionários."""
+def processar_documentos(arquivos, termos_customizados=None):
+    """Aplica a extração e a anonimização LGPD em cada arquivo enviado."""
     resultado = []
     for i, arquivo in enumerate(arquivos, start=1):
         info = extrair_texto_documento(arquivo.name, arquivo.getvalue())
+        if info["texto"]:
+            info["texto"] = mascarar_dados_sensiveis(info["texto"], termos_customizados)
         # Rótulo genérico ("Documento 1"): o nome do arquivo pode conter dados sensíveis
         resultado.append({"rotulo": f"Documento {i}", "nome": arquivo.name, **info})
     return resultado
-
 
 def obter_dataframe_bruto(arquivo_enviado):
     """Decide a fonte dos dados: arquivo enviado (prioridade) ou base de exemplo."""
@@ -778,8 +779,14 @@ def renderizar_barra_lateral():
         help="Exemplos: atas de reunião, relatórios de atendimento, playbooks de CS, manuais de onboarding ou transcrições de calls.",
     ) or []
     st.sidebar.caption("Ex.: atas, relatórios, playbooks ou manuais de uso.")
+    termos_ocultos_raw = st.sidebar.text_input(
+        "Ocultar nomes específicos (LGPD)",
+        placeholder="Ex.: Empresa X, Cliente Y",
+        help="Separe por vírgula os nomes que devem ser substituídos antes de ir para a IA.",
+    )
+    termos_ocultos = [t.strip() for t in termos_ocultos_raw.split(",") if t.strip()]
+
     if len(documentos) > MAX_DOCUMENTOS:
-        
         st.sidebar.warning(
             f"⚠️ Você enviou {len(documentos)} arquivos. O limite é {MAX_DOCUMENTOS}: "
             f"apenas os {MAX_DOCUMENTOS} primeiros serão analisados."
@@ -803,6 +810,7 @@ def renderizar_barra_lateral():
         "usa_documentos": usa_documentos,
         "arquivo_planilha": arquivo_planilha,
         "arquivos_documentos": documentos,
+        "termos_ocultos": termos_ocultos,
     }
 
 # ======================================================================
@@ -845,9 +853,9 @@ def renderizar_aba_onboarding(ctx):
         disabled=tabela.empty,
     )
     st.subheader("📊 Distribuição Geral do Onboarding")
-    base_onb = ctx["base"]
-    qtd_concluidos = int(round((k["taxa_conclusao"] / 100) * len(base_onb)))
-    qtd_atrasados = int(len(tabela))
+    base_onb = ctx["base"][ctx["base"]["inicio_onboarding"].notna()]
+    qtd_concluidos = k["concluidos"]
+    qtd_atrasados = k["qtd_atraso"]
     qtd_andamento = int(len(base_onb) - qtd_concluidos - qtd_atrasados)
 
     df_status = pd.DataFrame({
@@ -1049,7 +1057,7 @@ def main():
         if not config["arquivos_documentos"]:
             st.info("👈 Envie de 1 a 3 documentos (.pdf, .docx ou .txt) na barra lateral.")
         else:
-            ctx["documentos"] = processar_documentos(config["arquivos_documentos"])
+            ctx["documentos"] = processar_documentos(config["arquivos_documentos"], config["termos_ocultos"])
             with st.expander("📄 Documentos lidos", expanded=False):
                 for doc in ctx["documentos"]:
                     if doc["erro"]:
