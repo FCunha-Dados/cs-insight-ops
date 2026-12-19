@@ -785,7 +785,7 @@ def renderizar_barra_lateral():
         help="Separe por vírgula os nomes que devem ser substituídos antes de ir para a IA.",
     )
     termos_ocultos = [t.strip() for t in termos_ocultos_raw.split(",") if t.strip()]
-
+    st.sidebar.caption("🔒 CPF, CNPJ, e-mail e telefone já são ocultados sozinhos. Aqui, digite apenas nomes próprios separados por vírgula (ex.: Empresa X, João Silva, Cliente Y).")
     if len(documentos) > MAX_DOCUMENTOS:
         st.sidebar.warning(
             f"⚠️ Você enviou {len(documentos)} arquivos. O limite é {MAX_DOCUMENTOS}: "
