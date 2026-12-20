@@ -303,8 +303,7 @@ def obter_dataframe_bruto(arquivo_enviado):
         except Exception as erro:
             st.error(f"❌ Não consegui ler a planilha: {erro}")
             return None
-    return st.session_state.get("df_exemplo")  # None se o usuário não clicou no botão
-
+    return None
 
 # ======================================================================
 # 6. MAPEAMENTO E PADRONIZAÇÃO DE COLUNAS (a parte "anti-erro")
@@ -772,10 +771,7 @@ def renderizar_barra_lateral():
         type=["csv", "xlsx"],
         accept_multiple_files=False,
     )
-    if st.sidebar.button("Carregar Base de Exemplo"):
-        st.session_state["df_exemplo"] = gerar_base_exemplo()
-    if arquivo_planilha is not None and "df_exemplo" in st.session_state:
-        st.sidebar.caption("ℹ️ O arquivo enviado tem prioridade sobre a base de exemplo.")
+
     st.sidebar.divider()
 
     # --- Upload de documentos (sempre livre, até 3) ---
@@ -802,7 +798,7 @@ def renderizar_barra_lateral():
         documentos = documentos[:MAX_DOCUMENTOS]
 
     # --- Detecção automática do modo conforme os arquivos enviados ---
-    usa_planilha = (arquivo_planilha is not None) or ("df_exemplo" in st.session_state)
+    usa_planilha = arquivo_planilha is not None
     usa_documentos = len(documentos) > 0
     if usa_planilha and usa_documentos:
         modo = MODO_COMPLETO
@@ -1044,7 +1040,7 @@ def main():
     if config["usa_planilha"]:
         df_bruto = obter_dataframe_bruto(config["arquivo_planilha"])
         if df_bruto is None:
-            st.info("👈 Envie uma planilha na barra lateral ou clique em **Carregar Base de Exemplo**.")
+            st.info("👈 Envie uma planilha na barra lateral.")
         else:
             with st.expander("🧭 Passo 1 — Confira os dados e mapeie as colunas", expanded=True):
                 mapa, cancelados = renderizar_mapeamento(df_bruto)
