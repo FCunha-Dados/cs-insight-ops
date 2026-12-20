@@ -740,14 +740,19 @@ def renderizar_barra_lateral():
     global PRAZO_ONBOARDING_DIAS
 
     # --- Chave da API (modelo BYOK: "traga sua própria chave") ---
+    # --- Chave da API (modelo BYOK: "traga sua própria chave") ---
     api_key = st.sidebar.text_input(
         "Gemini API Key",
         type="password",  # mostra bolinhas em vez do texto
         placeholder="Cole sua chave aqui",
-        help="Crie uma chave gratuita em https://aistudio.google.com/apikey",
+        help="Gere sua chave gratuita clicando no botão logo abaixo.",
+    )
+    st.sidebar.link_button(
+        "🔗 Gerar API Key Gratuita (Google AI Studio)",
+        "".join(["https://", "aistudio", ".google.com", "/api-keys"]),
+        use_container_width=True,
     )
     st.sidebar.caption("🔒 A chave fica só na memória da sessão e não é gravada em disco pelo app.")
-    st.sidebar.divider()
 
     # --- Prazo de Onboarding editável ---
     PRAZO_ONBOARDING_DIAS = st.sidebar.number_input(
