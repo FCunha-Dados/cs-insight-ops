@@ -50,6 +50,9 @@ def mascarar_dados_sensiveis(texto, termos_customizados=None):
     texto = re.sub(r'\(?\d{2}\)?\s?\d{4,5}-?\d{4}\b', '[TELEFONE_OCULTO]', texto)
     texto = re.sub(r'R\$\s?\d+(?:\.\d{3})*(?:,\d{2})?', '[VALOR_OCULTO]', texto)
     texto = re.sub(r'\b(?:EMP|CLI|ID)[-_]?\d+\b', '[ID_CLIENTE_OCULTO]', texto, flags=re.IGNORECASE)
+    texto = re.sub(r'\b\d{1,2}\.?\d{3}\.?\d{3}-?[0-9Xx]\b', '[RG_OCULTO]', texto)
+    texto = re.sub(r'\b\d{11}\b', '[CPF_OCULTO]', texto)
+    texto = re.sub(r'(?i)(ag[eê]ncia|conta|pix|banco)\s*[:\-]?\s*[a-zA-Z0-9.\-/@]+', r'\1: [DADO_BANCARIO_OCULTO]', texto)
 
     return texto
 
@@ -785,7 +788,7 @@ def renderizar_barra_lateral():
         help="Separe por vírgula os nomes que devem ser substituídos antes de ir para a IA.",
     )
     termos_ocultos = [t.strip() for t in termos_ocultos_raw.split(",") if t.strip()]
-    st.sidebar.caption("🔒 CPF, CNPJ, e-mail e telefone já são ocultados sozinhos. Aqui, digite apenas nomes próprios separados por vírgula (ex.: Empresa X, João Silva, Cliente Y).")
+    st.sidebar.caption("🔒 CPF, CNPJ, RG, e-mail, telefone, valores em R$, IDs e dados bancários/PIX já são ocultados sozinhos. Aqui, digite apenas nomes próprios separados por vírgula (ex.: Empresa X, João Silva, Cliente Y).")
     if len(documentos) > MAX_DOCUMENTOS:
         st.sidebar.warning(
             f"⚠️ Você enviou {len(documentos)} arquivos. O limite é {MAX_DOCUMENTOS}: "
@@ -963,7 +966,7 @@ def renderizar_aba_ia(ctx):
     st.subheader("🤖 Diagnóstico Estratégico com IA (Gemini)")
     st.write("A IA recebe o **resumo numérico agregado** dos KPIs e/ou o **texto dos documentos** anexados "
              "(conforme o modo escolhido) e devolve um diagnóstico executivo + 3 ações práticas.")
-    st.info("🔒 **Privacidade (LGPD):** nenhum dado individual da planilha é enviado à IA, e documentos passam por anonimização automática de CPF, CNPJ, e-mail e telefone.")
+    st.info("🔒 **Privacidade (LGPD):** nenhum dado individual da planilha é enviado à IA, e documentos passam por anonimização automática de CPF, CNPJ, RG, e-mail, telefone, valores financeiros e dados bancários/PIX.")
 
     # Confere o que falta antes de liberar o botão
     pendencias = []
