@@ -21,7 +21,6 @@ precisa sobreviver entre uma execução e outra.
 # ======================================================================
 import hashlib                      # gera "impressões digitais" (hash) de textos
 import io                           # permite tratar bytes na memória como se fossem arquivos
-import random                       # sorteios para a base de exemplo
 import unicodedata                  # remove acentos (ajuda a "adivinhar" colunas)
 from datetime import date, datetime, timedelta
 
@@ -42,12 +41,12 @@ def mascarar_dados_sensiveis(texto, termos_customizados=None):
             if termo_limpo:
                 texto = re.sub(re.escape(termo_limpo), '[EMPRESA_CLIENTE_OCULTA]', texto, flags=re.IGNORECASE)
 
-    # 2. Oculta E-mails, Links, CNPJ, CPF, Telefones, Valores R$ e IDs
-    texto = re.sub(r'[\w\.-]+@[\w\.-]+\.\w+', '[EMAIL_OCULTO]', texto)
+    # 2. Oculta E-mails, Links, CNPJ, CPF, Telefones, Valores R$, IDs, RG e Dados Bancários
+    texto = re.sub(r'[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}', '[EMAIL_OCULTO]', texto)
     texto = re.sub(r'https?://\S+|www\.\S+', '[LINK_OCULTO]', texto)
     texto = re.sub(r'\b\d{2}\.?\d{3}\.?\d{3}/?\d{4}-?\d{2}\b', '[CNPJ_OCULTO]', texto)
     texto = re.sub(r'\b\d{3}\.?\d{3}\.?\d{3}-?\d{2}\b', '[CPF_OCULTO]', texto)
-    texto = re.sub(r'\(?\d{2}\)?\s?\d{4,5}-?\d{4}\b', '[TELEFONE_OCULTO]', texto)
+    texto = re.sub(r'(?<!\d)(?:\(?\d{2}\)?\s*)?9?\d{4}-\d{4}(?!\d)', '[TELEFONE_OCULTO]', texto)
     texto = re.sub(r'R\$\s?\d+(?:\.\d{3})*(?:,\d{2})?', '[VALOR_OCULTO]', texto)
     texto = re.sub(r'\b(?:EMP|CLI|ID)[-_]?\d+\b', '[ID_CLIENTE_OCULTO]', texto, flags=re.IGNORECASE)
     texto = re.sub(r'\b\d{1,2}\.?\d{3}\.?\d{3}-?[0-9Xx]\b', '[RG_OCULTO]', texto)
@@ -139,65 +138,6 @@ def sugerir_indice_coluna(colunas, palavras_chave):
                 return i
     return None
 
-
-# ======================================================================
-# 4. BASE DE EXEMPLO (30 clientes fictícios)
-# ======================================================================
-def gerar_base_exemplo(quantidade=30):
-    """
-    Gera na hora um DataFrame fictício e realista.
-    Regra "escondida" para os testes: quem atrasa o onboarding tem MUITO mais
-    chance de cancelar — assim o comparativo da aba de Retenção fica interessante.
-    """
-    sorteio = random.Random(29)  # semente fixa: os mesmos dados toda vez (reprodutível)
-    hoje = date.today()
-
-    empresas = [
-        "Alfa Logística", "Bravo Tecnologia", "Cerrado Agro", "Delta Saúde", "Estrela Educação",
-        "Faro Contábil", "Giro Varejo", "Horizonte Seguros", "Ipê Construtora", "Jaguar Mobilidade",
-        "Kappa Farma", "Lume Energia", "Mar Azul Turismo", "Norte Telecom", "Orla Foods",
-        "Pampa Atacado", "Quasar Fintech", "Raiz Orgânicos", "Solar Imobiliária", "Tupã Indústria",
-        "Umbu Games", "Vértice Consultoria", "Wave Marketing", "Xingu Mineração", "Yara Cosméticos",
-        "Zênite Engenharia", "Aurora Clínicas", "Boreal Hotéis", "Cobalto Software", "Duna Moda",
-    ]
-    # plano -> faixa de MRR (mínimo, máximo) em R$
-    planos = {"Starter": (490, 1490), "Growth": (1500, 4500), "Enterprise": (5000, 15000)}
-
-    linhas = []
-    for i in range(quantidade):
-        plano = sorteio.choices(list(planos), weights=[40, 40, 20])[0]
-        faixa_min, faixa_max = planos[plano]
-        mrr = round(sorteio.uniform(faixa_min, faixa_max), -1)  # arredonda para dezenas
-
-        dias_desde_inicio = sorteio.randint(3, 270)
-        inicio = hoje - timedelta(days=dias_desde_inicio)
-
-        # 80% concluem o onboarding; a duração é, na maioria, de até 15 dias
-        duracao = sorteio.choice([sorteio.randint(5, 15), sorteio.randint(5, 15), sorteio.randint(16, 45)])
-        concluiu = sorteio.random() < 0.80 and duracao <= dias_desde_inicio
-        fim = inicio + timedelta(days=duracao) if concluiu else None
-
-        atrasou = (concluiu and duracao > PRAZO_ONBOARDING_DIAS) or \
-                  (not concluiu and dias_desde_inicio > PRAZO_ONBOARDING_DIAS)
-
-        if not concluiu and dias_desde_inicio <= PRAZO_ONBOARDING_DIAS:
-            status = "Ativo"  # onboarding ainda dentro do prazo
-        else:
-            chance_cancelar = 0.55 if atrasou else 0.10
-            status = "Cancelado" if sorteio.random() < chance_cancelar else "Ativo"
-
-        linhas.append({
-            "ID do Cliente": f"CLI-{i + 1:03d}",
-            "Empresa": empresas[i % len(empresas)],
-            "Plano": plano,
-            "Status": status,
-            "MRR (R$)": mrr,
-            "Início do Onboarding": inicio,
-            "Conclusão do Onboarding": fim,  # None = ainda não concluiu (célula vazia)
-        })
-    return pd.DataFrame(linhas)
-
-
 # ======================================================================
 # 5. LEITURA DE ARQUIVOS (planilha e documentos)
 # ======================================================================
@@ -288,6 +228,15 @@ def processar_documentos(arquivos, termos_customizados=None):
     """Aplica a extração e a anonimização LGPD em cada arquivo enviado."""
     resultado = []
     for i, arquivo in enumerate(arquivos, start=1):
+        if arquivo.size > 5 * 1024 * 1024:
+            resultado.append({
+                "rotulo": f"Documento {i}",
+                "nome": arquivo.name,
+                "texto": "",
+                "truncado": False,
+                "erro": "Arquivo excede o limite de segurança de 5 MB."
+            })
+            continue
         info = extrair_texto_documento(arquivo.name, arquivo.getvalue())
         if info["texto"]:
             info["texto"] = mascarar_dados_sensiveis(info["texto"], termos_customizados)
@@ -296,12 +245,15 @@ def processar_documentos(arquivos, termos_customizados=None):
     return resultado
 
 def obter_dataframe_bruto(arquivo_enviado):
-    """Decide a fonte dos dados: arquivo enviado (prioridade) ou base de exemplo."""
+    """Carrega a planilha enviada após validar o limite de segurança."""
     if arquivo_enviado is not None:
+        if arquivo_enviado.size > 5 * 1024 * 1024:
+            st.error("❌ A planilha enviada excede o limite de segurança de 5 MB.")
+            return None
         try:
             return carregar_planilha(arquivo_enviado.name, arquivo_enviado.getvalue())
-        except Exception as erro:
-            st.error(f"❌ Não consegui ler a planilha: {erro}")
+        except Exception:
+            st.error("❌ Não consegui ler a planilha. Verifique se o arquivo é um .csv ou .xlsx válido.")
             return None
     return None
 
@@ -627,6 +579,11 @@ def preparar_base_tratada(base):
     return t
 
 
+def _escapar_formula_excel(valor):
+    if isinstance(valor, str) and valor.startswith(('=', '+', '-', '@', '\t', '\r')):
+        return "'" + valor
+    return valor
+
 def gerar_excel(abas):
     """
     Recebe {"Nome da aba": DataFrame, ...} e devolve os BYTES de um .xlsx.
@@ -636,14 +593,14 @@ def gerar_excel(abas):
     buffer = io.BytesIO()
     with pd.ExcelWriter(buffer, engine="openpyxl") as escritor:
         for nome_aba, tabela in abas.items():
-            tabela.to_excel(escritor, sheet_name=nome_aba, index=False)
+            tabela_segura = tabela.map(_escapar_formula_excel)
+            tabela_segura.to_excel(escritor, sheet_name=nome_aba[:31], index=False)
         # Ajuste automático de largura das colunas (capricho visual)
         for planilha in escritor.sheets.values():
             for celulas in planilha.columns:
                 maior = max(len(str(c.value)) if c.value is not None else 0 for c in celulas)
                 planilha.column_dimensions[celulas[0].column_letter].width = min(maior + 2, 50)
     return buffer.getvalue()
-
 
 # ======================================================================
 # 9. INTELIGÊNCIA ARTIFICIAL (GEMINI)
