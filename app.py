@@ -981,7 +981,7 @@ def main():
     with col_sub:
         st.caption("Versão 1.0 • Planilha → KPIs → Diagnóstico com IA")
     with col_drive:
-        st.link_button("📂 Dados de Teste (Google Drive)", "https://google.com")
+        st.link_button("📂 Dados de Teste (Google Drive)", "https://drive.google.com/drive/folders/1qsJEIU1V-nK1kLEqrgqfrDztkRYTKoQB?usp=sharing")
 
     config = renderizar_barra_lateral()
 
