@@ -22,7 +22,7 @@ precisa sobreviver entre uma execução e outra.
 import hashlib                      # gera "impressões digitais" (hash) de textos
 import io                           # permite tratar bytes na memória como se fossem arquivos
 import unicodedata                  # remove acentos (ajuda a "adivinhar" colunas)
-from datetime import date, datetime, timedelta
+from datetime import datetime
 
 import pandas as pd
 import streamlit as st
@@ -399,7 +399,7 @@ def padronizar_dataframe(df, mapa, valores_cancelados):
 # ======================================================================
 # 7. MOTOR DE CÁLCULO (PANDAS)
 # ======================================================================
-def enriquecer_base(base, hoje):
+def enriquecer_base(base, hoje, prazo_dias=PRAZO_ONBOARDING_DIAS):
     """
     Adiciona colunas calculadas à base padronizada:
       dias_ate_concluir  -> dias entre início e conclusão (só para quem concluiu)
@@ -407,24 +407,22 @@ def enriquecer_base(base, hoje):
       situacao_onboarding-> uma das categorias SIT_* definidas no topo
       atrasou            -> True se concluiu fora do prazo OU passou do prazo sem concluir
     """
-    base = base.copy()  # copy() evita alterar o DataFrame original por acidente
+    base = base.copy()
     inicio = base["inicio_onboarding"]
     concluiu = base["fim_onboarding"].notna()
     base["concluiu"] = concluiu
     base["dias_ate_concluir"] = (base["fim_onboarding"] - inicio).dt.days
-    base["dias_em_aberto"] = (hoje - inicio).dt.days.where(~concluiu)  # NaN para quem concluiu
+    base["dias_em_aberto"] = (hoje - inicio).dt.days.where(~concluiu)
 
-    # Classificação: começamos com "Sem data de início" e sobrescrevemos conforme as regras
     tem_inicio = inicio.notna()
     situacao = pd.Series(SIT_SEM_INICIO, index=base.index)
-    situacao.loc[tem_inicio & concluiu & (base["dias_ate_concluir"] <= PRAZO_ONBOARDING_DIAS)] = SIT_NO_PRAZO
-    situacao.loc[tem_inicio & concluiu & (base["dias_ate_concluir"] > PRAZO_ONBOARDING_DIAS)] = SIT_CONCLUIDO_ATRASO
-    situacao.loc[tem_inicio & ~concluiu & (base["dias_em_aberto"] > PRAZO_ONBOARDING_DIAS)] = SIT_ABERTO_ATRASO
-    situacao.loc[tem_inicio & ~concluiu & (base["dias_em_aberto"] <= PRAZO_ONBOARDING_DIAS)] = SIT_ANDAMENTO
+    situacao.loc[tem_inicio & concluiu & (base["dias_ate_concluir"] <= prazo_dias)] = SIT_NO_PRAZO
+    situacao.loc[tem_inicio & concluiu & (base["dias_ate_concluir"] > prazo_dias)] = SIT_CONCLUIDO_ATRASO
+    situacao.loc[tem_inicio & ~concluiu & (base["dias_em_aberto"] > prazo_dias)] = SIT_ABERTO_ATRASO
+    situacao.loc[tem_inicio & ~concluiu & (base["dias_em_aberto"] <= prazo_dias)] = SIT_ANDAMENTO
     base["situacao_onboarding"] = situacao
     base["atrasou"] = situacao.isin([SIT_CONCLUIDO_ATRASO, SIT_ABERTO_ATRASO])
     return base
-
 
 def calcular_kpis_onboarding(base):
     """Pilar Onboarding: TTV médio, taxa de conclusão e quantidade em atraso."""
@@ -461,16 +459,16 @@ def calcular_kpis_retencao(base):
     }
 
 
-def calcular_comparativo_churn(base):
+def calcular_comparativo_churn(base, prazo_dias=PRAZO_ONBOARDING_DIAS):
     """
     Cruza onboarding x cancelamento:
       Grupo 1 = concluiu o onboarding dentro do prazo
       Grupo 2 = atrasou (concluiu fora do prazo OU passou do prazo sem concluir)
-    Quem ainda está "em andamento dentro do prazo" fica de fora: ainda não dá para saber.
+      Quem ainda está "em andamento dentro do prazo" fica de fora: ainda não dá para saber.
     """
     grupos = {
-        f"Dentro do prazo (≤ {PRAZO_ONBOARDING_DIAS} dias)": base[base["situacao_onboarding"] == SIT_NO_PRAZO],
-        f"Fora do prazo (> {PRAZO_ONBOARDING_DIAS} dias)": base[base["atrasou"]],
+        f"Dentro do prazo (≤ {prazo_dias} dias)": base[base["situacao_onboarding"] == SIT_NO_PRAZO],
+        f"Fora do prazo (> {prazo_dias} dias)": base[base["atrasou"]],
     }
     linhas = []
     for nome, grupo in grupos.items():
@@ -485,9 +483,8 @@ def calcular_comparativo_churn(base):
         })
     return pd.DataFrame(linhas)
 
-
 def montar_tabela_atraso(base):
-    """Tabela de clientes que NÃO concluíram e já passaram de 15 dias desde o início."""
+    """Tabela de clientes que NÃO concluíram e já passaram do prazo desde o início."""
     filtro = base["situacao_onboarding"] == SIT_ABERTO_ATRASO
     tabela = base.loc[filtro, ["cliente_id", "status_original", "mrr", "inicio_onboarding", "dias_em_aberto"]]
     tabela = tabela.sort_values("dias_em_aberto", ascending=False)  # os mais atrasados primeiro
@@ -496,13 +493,12 @@ def montar_tabela_atraso(base):
     tabela["Dias sem concluir"] = tabela["Dias sem concluir"].astype(int)
     return tabela.reset_index(drop=True)
 
-
-def listar_indicadores(kpis):
+def listar_indicadores(kpis, prazo_dias=PRAZO_ONBOARDING_DIAS):
     """
     Lista única de indicadores: (pilar, nome, valor, tipo).
     É a "fonte da verdade" usada tanto no Excel quanto no texto enviado à IA.
     """
-    p = PRAZO_ONBOARDING_DIAS
+    p = prazo_dias
     return [
         ("Onboarding", "Clientes com data de início válida", kpis["total_onboarding"], "num"),
         ("Onboarding", "Clientes que concluíram o onboarding", kpis["concluidos"], "num"),
@@ -518,9 +514,7 @@ def listar_indicadores(kpis):
         ("Retenção", "Ticket Médio (ARPU) dos clientes ativos", kpis["arpu"], "moeda"),
     ]
 
-
 UNIDADES = {"num": "qtd", "pct": "%", "dias": "dias", "moeda": "R$"}
-
 
 def formatar_valor(valor, tipo):
     """Formata um valor de acordo com o tipo, para uso em texto."""
@@ -534,22 +528,20 @@ def formatar_valor(valor, tipo):
         return formatar_moeda(valor)
     return str(int(valor))
 
-
-def montar_tabela_kpis(kpis):
+def montar_tabela_kpis(kpis, prazo_dias=PRAZO_ONBOARDING_DIAS):
     """DataFrame de resumo dos KPIs (valores numéricos) para a planilha de download."""
     linhas = [(pilar, nome, UNIDADES[tipo], None if pd.isna(valor) else round(float(valor), 2))
-              for pilar, nome, valor, tipo in listar_indicadores(kpis)]
+              for pilar, nome, valor, tipo in listar_indicadores(kpis, prazo_dias)]
     return pd.DataFrame(linhas, columns=["Pilar", "Indicador", "Unidade", "Valor"])
 
-
-def montar_resumo_texto(kpis, comparativo):
+def montar_resumo_texto(kpis, comparativo, prazo_dias=PRAZO_ONBOARDING_DIAS):
     """
     Monta o texto de resumo AGREGADO que vai para a IA.
-    Repare: só números consolidados — nenhum ID, nome ou valor individual de cliente.
+    Repare: só números consolidados – nenhum ID, nome ou valor individual de cliente.
     """
-    linhas = [f"Prazo ideal de onboarding considerado: {PRAZO_ONBOARDING_DIAS} dias."]
+    linhas = [f"Prazo ideal de onboarding considerado: {prazo_dias} dias."]
     pilar_atual = None
-    for pilar, nome, valor, tipo in listar_indicadores(kpis):
+    for pilar, nome, valor, tipo in listar_indicadores(kpis, prazo_dias):
         if pilar != pilar_atual:
             linhas.append(f"\nPilar {pilar}:")
             pilar_atual = pilar
@@ -562,7 +554,6 @@ def montar_resumo_texto(kpis, comparativo):
             f"MRR cancelado {formatar_moeda(g['MRR Cancelado (R$)'])}"
         )
     return "\n".join(linhas)
-
 
 # ======================================================================
 # 8. EXPORTAÇÃO PARA EXCEL
@@ -693,9 +684,7 @@ def montar_relatorio_txt(resultado):
 def renderizar_barra_lateral():
     """Desenha a sidebar e devolve um dicionário com tudo que o usuário informou."""
     st.sidebar.title("⚙️ Configuração")
-    global PRAZO_ONBOARDING_DIAS
 
-    # --- Chave da API (modelo BYOK: "traga sua própria chave") ---
     # --- Chave da API (modelo BYOK: "traga sua própria chave") ---
     api_key = st.sidebar.text_input(
         "Gemini API Key",
@@ -711,7 +700,7 @@ def renderizar_barra_lateral():
     st.sidebar.caption("🔒 A chave fica só na memória da sessão e não é gravada em disco pelo app.")
 
     # --- Prazo de Onboarding editável ---
-    PRAZO_ONBOARDING_DIAS = st.sidebar.number_input(
+    prazo_dias = st.sidebar.number_input(
         "Prazo máximo de Onboarding (dias)",
         min_value=1,
         max_value=180,
@@ -766,6 +755,7 @@ def renderizar_barra_lateral():
 
     return {
         "api_key": api_key.strip(),
+        "prazo_dias": prazo_dias,
         "modo": modo,
         "usa_planilha": usa_planilha,
         "usa_documentos": usa_documentos,
@@ -786,6 +776,7 @@ def renderizar_aba_onboarding(ctx):
             st.info("Carregue e mapeie uma planilha na barra lateral para ver os KPIs de Onboarding.")
         return
     k = ctx["kpis"]
+    prazo = ctx["prazo_dias"]
 
     c1, c2, c3, c4 = st.columns(4)
     c1.metric("Time-to-Value (TTV) médio", formatar_dias(k["ttv_medio"]),
@@ -910,10 +901,11 @@ def renderizar_aba_retencao(ctx):
     st.download_button(
         "⬇️ Baixar resumo de KPIs + base tratada (.xlsx)",
         data=gerar_excel({
-            "Resumo KPIs": montar_tabela_kpis(k),
+            "Resumo KPIs": montar_tabela_kpis(k, ctx["prazo_dias"]),
             "Comparativo": comp,
             "Base Tratada": preparar_base_tratada(ctx["base"]),
         }),
+
         file_name="retencao_kpis_e_base_tratada.xlsx",
         mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     )
@@ -941,7 +933,7 @@ def renderizar_aba_ia(ctx):
     # Monta o prompt (só se estiver tudo pronto)
     prompt, resumo_texto = None, None
     if not pendencias:
-        resumo_texto = montar_resumo_texto(ctx["kpis"], ctx["comparativo"]) if ctx["usa_planilha"] else None
+        resumo_texto = montar_resumo_texto(ctx["kpis"], ctx["comparativo"], ctx["prazo_dias"]) if ctx["usa_planilha"] else None
         docs_para_ia = documentos_ok if ctx["usa_documentos"] else []
         prompt = montar_prompt_ia(ctx["modo"], resumo_texto, docs_para_ia)
     # "Impressão digital" do prompt: serve para saber se o diagnóstico guardado ainda corresponde aos dados atuais
@@ -985,7 +977,11 @@ def main():
     # set_page_config precisa ser o PRIMEIRO comando do Streamlit
     st.set_page_config(page_title="CS Insight", page_icon="📊", layout="wide")
     st.title("📊 CS Insight — Copiloto Analítico de Onboarding e Retenção")
-    st.caption("Versão 1.0 • Planilha → KPIs → Diagnóstico com IA")
+    col_sub, col_drive = st.columns([2, 1])
+    with col_sub:
+        st.caption("Versão 1.0 • Planilha → KPIs → Diagnóstico com IA")
+    with col_drive:
+        st.link_button("📂 Dados de Teste (Google Drive)", "https://google.com")
 
     config = renderizar_barra_lateral()
 
@@ -1006,10 +1002,10 @@ def main():
                 for aviso in avisos:
                     st.warning(f"⚠️ {aviso}")
                 hoje = pd.Timestamp.today().normalize()  # hoje às 00:00
-                base = enriquecer_base(base, hoje)
+                base = enriquecer_base(base, hoje, config["prazo_dias"])
                 ctx["base"] = base
                 ctx["kpis"] = {**calcular_kpis_onboarding(base), **calcular_kpis_retencao(base)}
-                ctx["comparativo"] = calcular_comparativo_churn(base)
+                ctx["comparativo"] = calcular_comparativo_churn(base, config["prazo_dias"])
                 ctx["tabela_atraso"] = montar_tabela_atraso(base)
                 st.caption(f"📅 Data de referência para calcular atrasos: {hoje:%d/%m/%Y}")
 
